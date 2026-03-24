@@ -38,28 +38,38 @@ const ZONE_LAYOUTS = {
     type: "row_14_dispatch",
     usage: "storage",
     note: "Semi-Finished Goods",
-    blocks: [{ key: "P", label: "P", rows: 14, cols: 6 }],
+    blocks: [{ key: "P", label: "P", slots: 200, displayCols: 6 }],
   },
 
   Q: {
     type: "row_14_dispatch",
     usage: "dispatch_only",
-    note: "Dispatch staging",
+    note: "Finished Goods",
     lockedDrop: true,
-    blocks: [
-      { key: "Q1", label: "Q1", rows: 10, cols: 6 },
-      { key: "Q2", label: "Q2", rows: 10, cols: 6 },
-    ],
+    blocks: [{ key: "Q", label: "Q", slots: 200, displayCols: 6 }],
   },
 };
 
 const STORAGE_ZONES = ["A", "B", "C", "E", "F", "G", "H", "I", "J", "K", "L", "M", "P"];
 const DISPATCH_ONLY_ZONES = ["Q"];
 const DISPATCH_STATUSES = [
-  "Waiting to be Dispatch",
+  "รอจ่ายออก",
   "Loading",
   "Complete",
 ];
+
+
+function normalizeProductType(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (raw === "fg") return "fg";
+  return "semi-fg";
+}
+
+function getAllowedInboundZones(productType) {
+  const normalized = normalizeProductType(productType);
+  if (normalized === "fg") return ["Q"];
+  return STORAGE_ZONES.filter((z) => z !== "Q");
+}
 
 const WAREHOUSE_ZONES = [
   { id: "A", zoneKey: "A", label: "A", x: 120, y: 420, w: 420, h: 34, color: "#ead68d" },
@@ -77,9 +87,9 @@ const WAREHOUSE_ZONES = [
   { id: "E", zoneKey: "E", label: "E", x: 390, y: 185, w: 120, h: 120, color: "#d946ef" },
   { id: "F", zoneKey: "F", label: "F", x: 510, y: 185, w: 130, h: 92, color: "#22d3ee" },
 
+  { id: "Q-top", zoneKey: "Q", label: "Q", x: 720, y: 40, w: 120, h: 110, color: "#86efac" },
   { id: "P", zoneKey: "P", label: "P", x: 720, y: 155, w: 120, h: 210, color: "#d8b4fe" },
-  { id: "Q1", zoneKey: "Q", label: "Q", x: 720, y: 40, w: 120, h: 110, color: "#86efac" },
-  { id: "Q2", zoneKey: "Q", label: "Q", x: 510, y: 277, w: 130, h: 100, color: "#4ade80" },
+  { id: "Q-bottom", zoneKey: "Q", label: "Q", x: 510, y: 278, w: 130, h: 92, color: "#4ade80" },
 ];
 
 /**
@@ -145,14 +155,14 @@ function applyPendingMovesToLots(lots, pendingMoves) {
       slotId: movedSlot,
       zone: nextZone,
       locationCode: deriveLocationCodeFromSlot(movedSlot, nextZone),
-      status: nextZone === "Q" ? lot.status || "Waiting to be Dispatch" : lot.status,
+      status: nextZone === "Q" ? lot.status || "รอจ่ายออก" : lot.status,
     };
   });
 }
 
 function deriveZoneFromSlot(slotId) {
   const prefix = String(slotId).split("-")[0];
-  if (prefix === "Q1" || prefix === "Q2") return "Q";
+  if (prefix === "Q") return "Q";
   return prefix;
 }
 
@@ -168,8 +178,8 @@ function deriveLocationCodeFromSlot(slotId, zone) {
   }
 
   if (ZONE_LAYOUTS[zone]?.type === "row_14_dispatch") {
-    const [blockKey] = slotId.split("-");
-    return blockKey;
+    const [blockKey, rowNo] = slotId.split("-");
+    return `${blockKey}${rowNo}`;
   }
 
   return slotId;
@@ -181,8 +191,7 @@ function deriveZoneFromRawRecord(raw) {
 
   const log = String(raw.log || raw.slotCode || raw.locationCode || "").trim().toUpperCase();
   if (log) {
-    if (log.startsWith("Q1")) return "Q";
-    if (log.startsWith("Q2")) return "Q";
+    if (log.startsWith("Q")) return "Q";
     const match = log.match(/^[A-Z]+/);
     if (match) return match[0].charAt(0);
   }
@@ -194,7 +203,7 @@ function deriveZoneFromRawRecord(raw) {
     .toUpperCase();
   if (existingSlotId) {
     const prefix = existingSlotId.split("-")[0];
-    if (prefix === "Q1" || prefix === "Q2") return "Q";
+    if (prefix === "Q") return "Q";
     return prefix.charAt(0);
   }
 
@@ -237,18 +246,16 @@ function normalizeSlotIdFromRecord(raw) {
       1,
       Number.parseInt(log.replace(/[^0-9]/g, ""), 10) || rowIndex
     );
-    const colNo = Math.max(1, ((rowIndex - 1) % 6) + 1);
-    return `P-${rowNo}-${colNo}`;
+    return `P-${rowNo}-1`;
   }
 
   if (zone === "Q") {
-    if (existing.startsWith("Q1-") || existing.startsWith("Q2-")) return existing;
-    const blockKey = log.startsWith("Q2") ? "Q2" : "Q1";
+    if (existing.startsWith("Q-")) return existing;
     const rowNo = Math.max(
       1,
       Number.parseInt(log.replace(/[^0-9]/g, ""), 10) || rowIndex
     );
-    return `${blockKey}-${rowNo}-1`;
+    return `Q-${rowNo}-1`;
   }
 
   return existing || "";
@@ -452,9 +459,9 @@ function getSlotLabel(slotId, zoneKey) {
     return `${z}${rowNo}(${colNo})`;
   }
 
-  if (slotId.startsWith("Q1") || slotId.startsWith("Q2")) {
-    const [block, rowNo, colNo] = slotId.split("-");
-    return `${block}${rowNo}(${colNo})`;
+  if (cfg.type === "row_14_dispatch") {
+    const [block, rowNo] = slotId.split("-");
+    return `${block}${rowNo}`;
   }
 
   return slotId;
@@ -493,19 +500,22 @@ function getAllEmptySlotsInZone(zoneKey, lots) {
   return slots;
 }
 
-function getAllEmptyDispatchSlots(lots) {
+function getAllEmptyDispatchSlots(lots, zoneKey = "Q") {
   const occupied = new Set(
-    lots.filter((l) => l.zone === "Q" && l.qty > 0).map((l) => l.slotId)
+    lots.filter((l) => l.zone === zoneKey && l.qty > 0).map((l) => l.slotId)
   );
 
   const slots = [];
+  const cfg = ZONE_LAYOUTS[zoneKey];
+  if (!cfg) return slots;
 
-  for (const block of ZONE_LAYOUTS.Q.blocks) {
-    for (let rowNo = 1; rowNo <= block.rows; rowNo += 1) {
-      for (let colNo = 1; colNo <= block.cols; colNo += 1) {
-        const slotId = `${block.key}-${rowNo}-${colNo}`;
-        if (!occupied.has(slotId)) slots.push(slotId);
-      }
+  for (const block of cfg.blocks) {
+    const totalSlots =
+      Number(block.slots) > 0 ? Number(block.slots) : Number(block.rows || 0) * Number(block.cols || 0);
+
+    for (let serialNo = 1; serialNo <= totalSlots; serialNo += 1) {
+      const slotId = `${block.key}-${serialNo}-1`;
+      if (!occupied.has(slotId)) slots.push(slotId);
     }
   }
 
@@ -545,13 +555,21 @@ function findBestEmptySlotsNearSameSku(zoneKey, sku, lots, limit = 3) {
   return candidates.slice(0, limit);
 }
 
-function findTopSuggestedLocations(inboundItem, lots) {
-  const storageZones = STORAGE_ZONES;
+function getAllEmptySlotsForZone(zoneKey, lots) {
+  if (ZONE_LAYOUTS[zoneKey]?.type === "row_14_dispatch") {
+    return getAllEmptyDispatchSlots(lots, zoneKey);
+  }
+  return getAllEmptySlotsInZone(zoneKey, lots);
+}
 
+function findTopSuggestedLocationsForInbound(inboundItem, lots) {
+  const allowedZones = getAllowedInboundZones(inboundItem.productType);
   const sku = String(inboundItem.sku || "").trim().toUpperCase();
   const skuFamily = getSkuFamily(sku);
 
-  const zoneStats = storageZones.map((zoneKey) => {
+  const candidates = [];
+
+  for (const zoneKey of allowedZones) {
     const zoneLots = lots.filter((l) => l.zone === zoneKey && l.qty > 0);
     const sameSkuCount = zoneLots.filter(
       (l) => String(l.sku).trim().toUpperCase() === sku
@@ -559,62 +577,40 @@ function findTopSuggestedLocations(inboundItem, lots) {
     const familyCount = zoneLots.filter(
       (l) => getSkuFamily(l.sku) === skuFamily
     ).length;
-    const freeSlots = getZoneFreeSlots(zoneKey, lots);
 
-    const score =
-      sameSkuCount > 0
-        ? 1000 + sameSkuCount * 10 + freeSlots
-        : familyCount > 0
-          ? 500 + familyCount * 10 + freeSlots
-          : freeSlots;
+    const emptySlots = getAllEmptySlotsForZone(zoneKey, lots);
+    if (emptySlots.length === 0) continue;
 
-    return {
-      zoneKey,
-      sameSkuCount,
-      familyCount,
-      freeSlots,
-      score,
-    };
-  });
-
-  const rankedZones = zoneStats
-    .filter((z) => z.freeSlots > 0)
-    .sort((a, b) => b.score - a.score || a.zoneKey.localeCompare(b.zoneKey))
-    .slice(0, 6);
-
-  const slotCandidates = [];
-
-  for (const zone of rankedZones) {
-    const slots = findBestEmptySlotsNearSameSku(zone.zoneKey, sku, lots, 3);
-
-    for (const slotId of slots) {
-      let reason = `Zone ${zone.zoneKey} ยังมีช่องว่าง`;
-      if (zone.sameSkuCount > 0) {
-        reason = `ใกล้รหัสสินค้าเดียวกันมากที่สุดใน Zone ${zone.zoneKey}`;
-      } else if (zone.familyCount > 0) {
-        reason = `ใกล้กลุ่มรหัสสินค้าเดียวกันมากที่สุดใน Zone ${zone.zoneKey}`;
-      }
-
-      slotCandidates.push({
-        zone: zone.zoneKey,
+    for (const slotId of emptySlots.slice(0, 5)) {
+      candidates.push({
+        zone: zoneKey,
         slotId,
-        label: getSlotLabel(slotId, zone.zoneKey),
-        sameSkuCount: zone.sameSkuCount,
-        familyCount: zone.familyCount,
-        freeSlots: zone.freeSlots,
-        reason,
+        label: getSlotLabel(slotId, zoneKey),
+        sameSkuCount,
+        familyCount,
+        freeSlots: emptySlots.length,
+        reason:
+          normalizeProductType(inboundItem.productType) === "fg"
+            ? "FG ต้องจัดเก็บในโซน Q"
+            : `โซน ${zoneKey} ยังมีช่องว่าง`,
       });
     }
   }
 
-  return slotCandidates.slice(0, 3);
+  return candidates
+    .sort((a, b) => {
+      if (b.sameSkuCount !== a.sameSkuCount) return b.sameSkuCount - a.sameSkuCount;
+      if (b.familyCount !== a.familyCount) return b.familyCount - a.familyCount;
+      if (b.freeSlots !== a.freeSlots) return b.freeSlots - a.freeSlots;
+      return a.label.localeCompare(b.label);
+    })
+    .slice(0, 3);
 }
-
 
 function findSuggestedOtherLocationsForLot(lot, lots) {
   if (!lot) return [];
 
-  return findTopSuggestedLocations(
+  return findTopSuggestedLocationsForInbound(
     {
       sku: lot.sku,
       productType: lot.productType || "semi-fg",
@@ -675,14 +671,20 @@ function normalizeLocationInputToSlotId(inputValue) {
   const raw = String(inputValue || "").trim().toUpperCase().replace(/\s+/g, "");
   if (!raw) return "";
 
-  if (/^Q[12]-\d+-\d+$/.test(raw) || /^[A-Z]-\d+-\d+(?:-[LR])?$/.test(raw)) {
+  if (/^[PQ]-\d+-\d+$/.test(raw) || /^[A-Z]-\d+-\d+(?:-[LR])?$/.test(raw)) {
     return raw;
   }
 
-  const dispatchLabelMatch = raw.match(/^(Q[12])(\d+)\((\d+)\)$/);
-  if (dispatchLabelMatch) {
-    const [, block, rowNo, colNo] = dispatchLabelMatch;
-    return `${block}-${rowNo}-${colNo}`;
+  const pqShortMatch = raw.match(/^([PQ])(\d+)$/);
+  if (pqShortMatch) {
+    const [, zone, rowNo] = pqShortMatch;
+    return `${zone}-${rowNo}-1`;
+  }
+
+  const pqLabelMatch = raw.match(/^([PQ])(\d+)\((\d+)\)$/);
+  if (pqLabelMatch) {
+    const [, zone, rowNo, colNo] = pqLabelMatch;
+    return `${zone}-${rowNo}-${colNo}`;
   }
 
   const rowLabelMatch = raw.match(/^([EF])(\d+)\((\d+)\)$/);
@@ -705,31 +707,31 @@ function normalizeLocationInputToSlotId(inputValue) {
 function buildManualMoveCandidate(lot, rawInput, lots, action) {
   const slotId = normalizeLocationInputToSlotId(rawInput);
   if (!slotId) {
-    return { error: "รูปแบบ location ไม่ถูกต้อง" };
+    return { error: "รูปแบบโลเคชันไม่ถูกต้อง" };
   }
 
   if (!doesSlotExist(slotId)) {
-    return { error: "ไม่พบ location นี้ในระบบ" };
+    return { error: "ไม่พบโลเคชันนี้ในระบบ" };
   }
 
   const zone = deriveZoneFromSlot(slotId);
   if (action === "move_to_q" && zone !== "Q") {
-    return { error: "Move to Q ต้องเลือก location ในโซน Q เท่านั้น" };
+    return { error: "ย้ายไป Q ต้องเลือกโลเคชันในโซน Q เท่านั้น" };
   }
 
   if (action === "move_to_other_location" && !STORAGE_ZONES.includes(zone)) {
-    return { error: "Move to Other Location ต้องเลือก location ในโซนจัดเก็บเท่านั้น" };
+    return { error: "ย้ายไปโลเคชันอื่น ต้องเลือกโลเคชันในโซนจัดเก็บเท่านั้น" };
   }
 
   if (slotId === lot.slotId) {
-    return { error: "เลือก location เดิมอยู่แล้ว" };
+    return { error: "เลือกโลเคชันเดิมอยู่แล้ว" };
   }
 
   const occupiedByOther = lots.some(
     (x) => x.id !== lot.id && x.slotId === slotId && parseNumberLike(x.qty) > 0
   );
   if (occupiedByOther) {
-    return { error: "location นี้มีสินค้าอยู่แล้ว" };
+    return { error: "โลเคชันนี้มีสินค้าอยู่แล้ว" };
   }
 
   return {
@@ -862,6 +864,7 @@ export default function App() {
     receivedDate: "",
     lotNo: "",
     stockQty: "",
+    desiredLocation: "",
   });
   const [inboundResult, setInboundResult] = useState(null);
   const [selectedInboundCandidate, setSelectedInboundCandidate] = useState(null);
@@ -1046,81 +1049,136 @@ export default function App() {
     setInboundForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  function saveInbound() {
+  function validateInboundBaseFields() {
     if (
       !inboundForm.sku ||
       !inboundForm.receivedDate ||
       !inboundForm.lotNo ||
       !inboundForm.stockQty
     ) {
-      return;
+      return false;
+    }
+    return true;
+  }
+
+  function buildInboundResultFromForm(options = {}) {
+    const { forceSuggestedSearch = false } = options;
+    const normalizedType = normalizeProductType(inboundForm.productType);
+    const desiredLocationText = String(inboundForm.desiredLocation || "").trim();
+    const desiredSlotId =
+      !forceSuggestedSearch && desiredLocationText
+        ? normalizeLocationInputToSlotId(desiredLocationText)
+        : "";
+    const allowedZones = getAllowedInboundZones(normalizedType);
+
+    if (!forceSuggestedSearch && desiredLocationText) {
+      if (!desiredSlotId) {
+        alert("รูปแบบโลเคชันไม่ถูกต้อง");
+        return null;
+      }
+
+      if (!doesSlotExist(desiredSlotId)) {
+        alert("ไม่พบโลเคชันที่ต้องการในระบบ");
+        return null;
+      }
+
+      const desiredZone = deriveZoneFromSlot(desiredSlotId);
+
+      if (!allowedZones.includes(desiredZone)) {
+        alert(
+          normalizedType === "fg"
+            ? "FG ต้องจัดเก็บในโซน Q เท่านั้น"
+            : "SEMI FG ห้ามจัดเก็บในโซน Q"
+        );
+        return null;
+      }
+
+      const occupied = displayLots.some(
+        (lot) => lot.slotId === desiredSlotId && parseNumberLike(lot.qty) > 0
+      );
+
+      if (occupied) {
+        alert("โลเคชันที่ต้องการมีสินค้าอยู่แล้ว");
+        return null;
+      }
     }
 
     const mfgDate = parseMfgFromLot(inboundForm.lotNo);
-    const agingDays = calcCurrentAgingDays(mfgDate, inboundForm.receivedDate || getTodayIsoDate());
-    const stockQty = parseNumberLike(inboundForm.stockQty);
-
-    const buckets = makeAgingBuckets(agingDays, stockQty);
-    const candidates = findTopSuggestedLocations(
-      {
-        sku: inboundForm.sku,
-        productType: inboundForm.productType,
-        stockQty,
-      },
-      displayLots
+    const agingDays = calcCurrentAgingDays(
+      mfgDate,
+      inboundForm.receivedDate || getTodayIsoDate()
     );
+    const stockQty = parseNumberLike(inboundForm.stockQty);
+    const buckets = makeAgingBuckets(agingDays, stockQty);
 
-    setSelectedInboundCandidate(null);
-    setInboundModalOpen(false);
+    let candidates = [];
 
-    setInboundResult({
+    if (desiredSlotId) {
+      const desiredZone = deriveZoneFromSlot(desiredSlotId);
+      candidates = [
+        {
+          zone: desiredZone,
+          slotId: desiredSlotId,
+          label: getSlotLabel(desiredSlotId, desiredZone),
+          sameSkuCount: 0,
+          familyCount: 0,
+          freeSlots: 1,
+          reason: "ผู้ใช้ระบุโลเคชันเอง",
+        },
+      ];
+    } else {
+      candidates = findTopSuggestedLocationsForInbound(
+        {
+          sku: inboundForm.sku,
+          productType: normalizedType,
+          stockQty,
+        },
+        displayLots
+      );
+    }
+
+    return {
       sku: inboundForm.sku,
-      productType: inboundForm.productType,
+      productType: normalizedType,
       receivedDate: inboundForm.receivedDate,
       mfgDate,
       lotNo: inboundForm.lotNo,
       stockQty,
       agingDays,
+      desiredLocation: inboundForm.desiredLocation,
       ...buckets,
       candidates,
-    });
+      desiredSlotId,
+    };
   }
 
-  function chooseInboundCandidate(candidate) {
-    if (!candidate || !candidate.zone || !candidate.slotId) return;
+  function saveInbound() {
+    if (!validateInboundBaseFields()) return;
 
-    setSelectedInboundCandidate(candidate);
-    setSelectedZone(candidate.zone);
-    setSelectedSlotId(candidate.slotId);
-    setPendingScrollSlotId(candidate.slotId);
-    setDraggingLotId(null);
-    setInboundModalOpen(true);
-  }
+    const nextInboundResult = buildInboundResultFromForm({ forceSuggestedSearch: true });
+    if (!nextInboundResult) return;
 
-  function closeInboundModal() {
-    setInboundModalOpen(false);
+    setInboundResult(nextInboundResult);
     setSelectedInboundCandidate(null);
+    setInboundModalOpen(false);
   }
 
-  function confirmInboundToSelectedLocation() {
-    if (!inboundResult || !selectedInboundCandidate) return;
+  function finalizeInboundToCandidate(result, candidate) {
+    if (!result || !candidate) return;
 
     const newLot = {
       id: Date.now(),
-      sku: inboundResult.sku,
-      lot: inboundResult.lotNo,
-      qty: inboundResult.stockQty,
-      locationCode: deriveLocationCodeFromSlot(
-        selectedInboundCandidate.slotId,
-        selectedInboundCandidate.zone
-      ),
-      slotId: selectedInboundCandidate.slotId,
-      zone: selectedInboundCandidate.zone,
+      sku: result.sku,
+      lot: result.lotNo,
+      qty: result.stockQty,
+      locationCode: deriveLocationCodeFromSlot(candidate.slotId, candidate.zone),
+      slotId: candidate.slotId,
+      zone: candidate.zone,
       status: "stored",
-      productType: inboundResult.productType,
-      receivedDate: inboundResult.receivedDate,
-      mfgDate: toIsoDate(inboundResult.mfgDate),
-      agingDays: inboundResult.agingDays,
+      productType: result.productType,
+      receivedDate: result.receivedDate,
+      mfgDate: toIsoDate(result.mfgDate),
+      agingDays: result.agingDays,
     };
 
     setLots((prev) => [...prev, newLot]);
@@ -1131,11 +1189,71 @@ export default function App() {
       receivedDate: "",
       lotNo: "",
       stockQty: "",
+      desiredLocation: "",
     });
 
     setInboundResult(null);
     setSelectedInboundCandidate(null);
     setInboundModalOpen(false);
+  }
+
+  function storeInboundToDesiredLocation() {
+    if (!validateInboundBaseFields()) return;
+
+    const desiredLocation = String(inboundForm.desiredLocation || "").trim();
+
+    if (!desiredLocation) {
+      alert("กรุณาระบุโลเคชันที่ต้องการจัดเก็บก่อน");
+      return;
+    }
+
+    const nextInboundResult = buildInboundResultFromForm({ forceSuggestedSearch: false });
+    if (!nextInboundResult) return;
+
+    const targetCandidate = nextInboundResult.candidates?.[0];
+    if (!nextInboundResult.desiredSlotId || !targetCandidate) {
+      alert("ไม่พบโลเคชันที่ต้องการจัดเก็บ");
+      return;
+    }
+
+    setInboundResult(nextInboundResult);
+    setSelectedZone(targetCandidate.zone);
+    setSelectedSlotId(targetCandidate.slotId);
+    setPendingScrollSlotId(targetCandidate.slotId);
+    setSelectedInboundCandidate(null);
+    setInboundModalOpen(false);
+    setDraggingLotId(null);
+
+    const isConfirmed = window.confirm(
+      `ยืนยันการจัดเก็บสินค้าไปที่โลเคชัน ${desiredLocation} ใช่หรือไม่?`
+    );
+
+    if (!isConfirmed) return;
+
+    finalizeInboundToCandidate(nextInboundResult, targetCandidate);
+  }
+
+  function chooseInboundCandidate(candidate) {
+    if (!candidate || !candidate.zone || !candidate.slotId) return;
+
+    setSelectedInboundCandidate(candidate);
+    setInboundModalOpen(true);
+    setSelectedZone(candidate.zone);
+    setSelectedSlotId(candidate.slotId);
+    setPendingScrollSlotId(candidate.slotId);
+    setDraggingLotId(null);
+
+    safeScrollToSection("warehouse-layout-section");
+  }
+
+  function closeInboundModal() {
+    setInboundModalOpen(false);
+    setSelectedInboundCandidate(null);
+  }
+
+  function confirmInboundToSelectedLocation() {
+    if (!inboundResult || !selectedInboundCandidate) return;
+    finalizeInboundToCandidate(inboundResult, selectedInboundCandidate);
   }
 
   function updateDispatchField(field, value) {
@@ -1237,6 +1355,7 @@ export default function App() {
         candidates,
         manualLocationInput: "",
         manualLocationError: "",
+        manualCandidateSelected: false,
       });
       return;
     }
@@ -1254,6 +1373,7 @@ export default function App() {
         candidates,
         manualLocationInput: "",
         manualLocationError: "",
+        manualCandidateSelected: false,
       });
     }
   }
@@ -1278,6 +1398,7 @@ export default function App() {
       ...prev,
       selectedCandidate: candidate,
       manualLocationError: "",
+      manualCandidateSelected: false,
     }));
     setSelectedZone(candidate.zone);
     setSelectedSlotId(candidate.slotId);
@@ -1306,7 +1427,15 @@ export default function App() {
       return;
     }
 
-    pickDispatchCandidate(candidate);
+    setDispatchPlan((prev) => prev ? ({
+      ...prev,
+      selectedCandidate: candidate,
+      manualLocationError: "",
+      manualCandidateSelected: true,
+    }) : prev);
+    setSelectedZone(candidate.zone);
+    setSelectedSlotId(candidate.slotId);
+    setPendingScrollSlotId(candidate.slotId);
   }
 
   function updateSlotManualLocationInput(value) {
@@ -1331,7 +1460,21 @@ export default function App() {
       return;
     }
 
-    pickSlotActionCandidate(candidate);
+    setSlotActionPlan((prev) => prev ? ({
+      ...prev,
+      selectedCandidate: candidate,
+      manualLocationError: "",
+      manualCandidateSelected: true,
+    }) : prev);
+    setSelectedZone(candidate.zone);
+    setPendingScrollSlotId(candidate.slotId);
+
+    requestAnimationFrame(() => {
+      const detailEl = document.getElementById("selected-detail-section");
+      if (detailEl) {
+        detailEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
   }
 
   function confirmDispatchAction() {
@@ -1395,7 +1538,7 @@ export default function App() {
         ),
         status:
           nextZone === "Q"
-            ? "Waiting to be Dispatch"
+            ? "รอจ่ายออก"
             : lot.status,
       };
     });
@@ -1504,14 +1647,16 @@ export default function App() {
       ...prev,
       selectedCandidate: candidate,
       manualLocationError: "",
+      manualCandidateSelected: false,
     }));
     setSelectedZone(candidate.zone);
-    setSelectedSlotId(candidate.slotId);
     setPendingScrollSlotId(candidate.slotId);
 
     requestAnimationFrame(() => {
-      const el = document.getElementById("warehouse-layout-section");
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      const detailEl = document.getElementById("selected-detail-section");
+      if (detailEl) {
+        detailEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     });
   }
 
@@ -1540,7 +1685,7 @@ export default function App() {
           ),
           status:
             nextZone === "Q"
-              ? "Waiting to be Dispatch"
+              ? "รอจ่ายออก"
               : lot.status,
         };
       })
@@ -1555,7 +1700,7 @@ export default function App() {
     return (
       <div style={pageStyle}>
         <div style={appContainerStyle}>
-          <div style={cardStyle}>Loading mock stock data...</div>
+          <div style={cardStyle}>กำลังโหลดข้อมูลสต็อกตัวอย่าง...</div>
         </div>
       </div>
     );
@@ -1571,6 +1716,7 @@ export default function App() {
             inboundForm={inboundForm}
             updateInboundField={updateInboundField}
             saveInbound={saveInbound}
+            storeInboundToDesiredLocation={storeInboundToDesiredLocation}
             inboundResult={inboundResult}
             selectedInboundCandidate={selectedInboundCandidate}
             inboundModalOpen={inboundModalOpen}
@@ -1620,7 +1766,7 @@ export default function App() {
             />
           </div>
 
-          <div style={selectedDetailSectionStyle}>
+          <div id="selected-detail-section" style={selectedDetailSectionStyle}>
             <SlotDetailPanel
               slotId={selectedSlotId}
               lots={selectedLots}
@@ -1640,19 +1786,19 @@ export default function App() {
         <div id="warehouse-layout-section" style={gridSectionStyle}>
           <div style={zoneTitleBarStyle}>
             <div>
-              <h2 style={{ margin: 0 }}>{zoneTitle(selectedZone)} <span style={zoneCountBadgeStyle}>{zoneLotCounts[selectedZone] || 0} lots</span></h2>
+              <h2 style={{ margin: 0 }}>{zoneTitle(selectedZone)} <span style={zoneCountBadgeStyle}>{zoneLotCounts[selectedZone] || 0} ล็อต</span></h2>
               <div style={{ color: "#475569", marginTop: 6, fontSize: 14 }}>
-                Type: <strong>{zoneCfg.type}</strong> · Usage: <strong>{zoneCfg.usage}</strong>
+                รูปแบบ: <strong>{zoneCfg.type}</strong> · การใช้งาน: <strong>{zoneCfg.usage}</strong>
                 {zoneCfg.note ? ` · ${zoneCfg.note}` : ""}
               </div>
             </div>
 
             <div style={actionBarStyle}>
-              <div style={miniBadge}>Pending moves: {pendingMoves.length}</div>
+              <div style={miniBadge}>รายการย้ายค้างยืนยัน: {pendingMoves.length}</div>
 
 
               <button onClick={exportToExcel} style={secondaryBtnStyle}>
-                Export Excel
+                ส่งออก Excel
               </button>
 
               <button
@@ -1670,13 +1816,13 @@ export default function App() {
                 disabled={pendingMoves.length === 0}
               >
                 <Save size={14} />
-                Save Layout Changes
+                บันทึกการเปลี่ยนผัง
               </button>
             </div>
           </div>
 
           <div style={dragHintStyle}>
-            <span>ลาก lot card ไปยัง location/slot ใหม่ได้เลย แล้วกด <strong>Save Layout Changes</strong> เพื่อยืนยันการเปลี่ยน layout</span>
+            <span>ลาก lot card ไปยัง location/slot ใหม่ได้เลย แล้วกด <strong>บันทึกการเปลี่ยนผัง</strong> เพื่อยืนยันการเปลี่ยน layout</span>
           </div>
 
           <div style={cardStyle}>
@@ -1736,17 +1882,17 @@ function Header({ stats }) {
   return (
     <div style={heroStyle}>
       <div>
-        <div style={heroEyebrowStyle}>Warehouse Management Prototype</div>
+        <div style={heroEyebrowStyle}>ระบบต้นแบบบริหารคลังสินค้า</div>
         <h1 style={{ margin: "8px 0 0 0", fontSize: 28 }}>EPAC WMS Demo</h1>
         <div style={{ color: "#475569", marginTop: 8 }}>
-          Inbound suggestion, lot tracking, dispatch planning, and layout visualization
+          ระบบแนะนำการจัดเก็บ ติดตามล็อต วางแผนการจ่ายออก และแสดงผังคลังสินค้า
         </div>
       </div>
 
       <div style={heroStatsWrapStyle}>
-        <StatCard icon={<Package size={18} />} label="Total Lots" value={stats.totalLots} />
-        <StatCard icon={<Warehouse size={18} />} label="Storage Lots" value={stats.storageLots} />
-        <StatCard icon={<Truck size={18} />} label="Staged Lots" value={stats.stagedLots} />
+        <StatCard icon={<Package size={18} />} label="ล็อตทั้งหมด" value={stats.totalLots} />
+        <StatCard icon={<Warehouse size={18} />} label="ล็อตในคลัง" value={stats.storageLots} />
+        <StatCard icon={<Truck size={18} />} label="ล็อตรอจ่ายออก" value={stats.stagedLots} />
       </div>
     </div>
   );
@@ -1773,6 +1919,7 @@ function InboundSection({
   inboundForm,
   updateInboundField,
   saveInbound,
+  storeInboundToDesiredLocation,
   inboundResult,
   selectedInboundCandidate,
   inboundModalOpen,
@@ -1784,14 +1931,14 @@ function InboundSection({
     <div style={cardStyle}>
       <div style={sectionHeaderStyle}>
         <div>
-          <h2 style={{ margin: 0 }}>Inbound</h2>
+          <h2 style={{ margin: 0 }}>รับสินค้าเข้า</h2>
           <div style={{ color: "#475569", marginTop: 6, fontSize: 14 }}>
-            ใส่ข้อมูลรับเข้าแล้วระบบจะ suggest location ที่เหมาะสม
+            ใส่ข้อมูลรับเข้าแล้วระบบจะค้นหาโลเคชันที่เหมาะสม
           </div>
         </div>
         <div style={headerIconBadgeStyle}>
           <Sparkles size={16} />
-          Suggest
+          แนะนำ
         </div>
       </div>
 
@@ -1806,9 +1953,20 @@ function InboundSection({
           />
         </label>
 
+        <label style={fieldStyle}>
+          <span>ประเภทสินค้า</span>
+          <select
+            value={inboundForm.productType}
+            onChange={(e) => updateInboundField("productType", e.target.value)}
+            style={inputStyle}
+          >
+            <option value="semi-fg">SEMI FG</option>
+            <option value="fg">FG</option>
+          </select>
+        </label>
 
         <label style={fieldStyle}>
-          <span>Received Date</span>
+          <span>วันที่รับเข้า (Received Date)</span>
           <input
             type="date"
             value={inboundForm.receivedDate}
@@ -1828,7 +1986,7 @@ function InboundSection({
         </label>
 
         <label style={fieldStyle}>
-          <span>Qty</span>
+          <span>จำนวน (Qty)</span>
           <input
             type="number"
             value={inboundForm.stockQty}
@@ -1838,27 +1996,70 @@ function InboundSection({
           />
         </label>
 
-        <div style={{ display: "flex", alignItems: "end" }}>
-          <button onClick={saveInbound} style={primaryBtnStyle}>
-            <Search size={14} />
-            Suggest Location
+        <label style={fieldStyle}>
+          <span>ต้องการจัดเก็บที่โลเคชัน</span>
+          <input
+            value={inboundForm.desiredLocation || ""}
+            onChange={(e) => updateInboundField("desiredLocation", e.target.value)}
+            style={inputStyle}
+            placeholder="เช่น Q15, P88, A12L"
+          />
+        </label>
+
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            marginTop: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            onClick={saveInbound}
+            style={primaryBtnStyle}
+          >
+            🔍 ค้นหาโลเคชันแนะนำ
+          </button>
+
+          <button
+            onClick={storeInboundToDesiredLocation}
+            disabled={!String(inboundForm.desiredLocation || "").trim()}
+            style={{
+              ...secondaryBtnStyle,
+              background: "#16a34a",
+              color: "#fff",
+              border: "none",
+              opacity: String(inboundForm.desiredLocation || "").trim() ? 1 : 0.5,
+              cursor: String(inboundForm.desiredLocation || "").trim()
+                ? "pointer"
+                : "not-allowed",
+            }}
+          >
+            📦 จัดเก็บที่โลเคชันนี้
           </button>
         </div>
+      </div>
+
+      <div style={{ marginTop: 10, color: "#64748b", fontSize: 12 }}>
+        ปุ่ม “ค้นหาโลเคชันแนะนำ” ใช้สำหรับให้ระบบหาโลเคชันที่เหมาะสม ส่วนปุ่ม “จัดเก็บตามโลเคชันที่ระบุ” ใช้เฉพาะกรณีที่ต้องการลงจุดที่พิมพ์เอง
+      </div>
+      <div style={{ marginTop: 6, color: "#64748b", fontSize: 12 }}>
+        FG จัดเก็บได้เฉพาะ Q1-Q200 ส่วน SEMI FG จัดเก็บได้ในโซนอื่น เช่น P1-P200, A12L, E12(3)
       </div>
 
       {inboundResult && (
         <div style={{ marginTop: 18 }}>
           <div style={suggestMetaGridStyle}>
-            <div style={suggestMetaItemStyle}>SKU: <strong>{inboundResult.sku}</strong></div>
-            <div style={suggestMetaItemStyle}>Type: <strong>{inboundResult.productType}</strong></div>
-            <div style={suggestMetaItemStyle}>ล็อตสินค้า: <strong>{inboundResult.lotNo}</strong></div>
-            <div style={suggestMetaItemStyle}>MFG: <strong>{formatDateDisplay(inboundResult.mfgDate)}</strong></div>
-            <div style={suggestMetaItemStyle}>Aging days: <strong>{inboundResult.agingDays}</strong></div>
-            <div style={suggestMetaItemStyle}>Qty used: <strong>{inboundResult.stockQty}</strong></div>
+            <div style={suggestMetaItemStyle}>รหัสสินค้า (SKU): <strong>{inboundResult.sku}</strong></div>
+            <div style={suggestMetaItemStyle}>ประเภท: <strong>{inboundResult.productType}</strong></div>
+            <div style={suggestMetaItemStyle}>ล็อตสินค้า (Lot): <strong>{inboundResult.lotNo}</strong></div>
+            <div style={suggestMetaItemStyle}>วันที่ผลิต (MFG): <strong>{formatDateDisplay(inboundResult.mfgDate)}</strong></div>
+            <div style={suggestMetaItemStyle}>อายุสินค้า (Aging): <strong>{inboundResult.agingDays}</strong></div>
+            <div style={suggestMetaItemStyle}>จำนวน (Qty): <strong>{inboundResult.stockQty}</strong></div>
           </div>
 
           <div style={{ marginTop: 14 }}>
-            <div style={{ fontWeight: 700, marginBottom: 8 }}>Choose 1 location</div>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>เลือก 1 โลเคชัน</div>
             <div style={{ display: "grid", gap: 10 }}>
               {inboundResult.candidates?.length ? (
                 inboundResult.candidates.map((candidate, idx) => (
@@ -1879,7 +2080,7 @@ function InboundSection({
                   >
                     <div style={{ fontWeight: 800 }}>#{idx + 1} · {candidate.label}</div>
                     <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                      Zone {candidate.zone} · same SKU {candidate.sameSkuCount} · family {candidate.familyCount} · free {candidate.freeSlots}
+                      โซน {candidate.zone} · SKU เดียวกัน {candidate.sameSkuCount} · ตระกูลเดียวกัน {candidate.familyCount} · ช่องว่าง {candidate.freeSlots}
                     </div>
                     <div style={{ fontSize: 13, color: "#334155", marginTop: 6 }}>
                       {candidate.reason}
@@ -1887,7 +2088,7 @@ function InboundSection({
                   </button>
                 ))
               ) : (
-                <div style={{ color: "#64748b" }}>ไม่พบ location ที่เหมาะสม</div>
+                <div style={{ color: "#64748b" }}>ไม่พบโลเคชันที่เหมาะสม</div>
               )}
             </div>
           </div>
@@ -1900,8 +2101,8 @@ function InboundSection({
           <div style={modalCardStyle} onClick={(e) => e.stopPropagation()}>
             <div style={modalHeaderStyle}>
               <div>
-                <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>INBOUND CONFIRM</div>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>ยืนยันจัดเก็บที่ location นี้</div>
+                <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>ยืนยันการรับเข้า</div>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>ยืนยันจัดเก็บที่โลเคชันนี้</div>
               </div>
 
               <button onClick={closeInboundModal} style={modalCloseBtnStyle}>
@@ -1915,21 +2116,21 @@ function InboundSection({
                 <div style={modalInfoValueStyle}>{inboundResult?.sku}</div>
               </div>
               <div style={modalInfoItemStyle}>
-                <div style={modalInfoLabelStyle}>Lot</div>
+                <div style={modalInfoLabelStyle}>ล็อตสินค้า (Lot)</div>
                 <div style={modalInfoValueStyle}>{inboundResult?.lotNo}</div>
               </div>
               <div style={modalInfoItemStyle}>
-                <div style={modalInfoLabelStyle}>Type</div>
+                <div style={modalInfoLabelStyle}>ประเภทสินค้า (Type)</div>
                 <div style={modalInfoValueStyle}>{inboundResult?.productType}</div>
               </div>
               <div style={modalInfoItemStyle}>
-                <div style={modalInfoLabelStyle}>Target location</div>
+                <div style={modalInfoLabelStyle}>โลเคชันปลายทาง</div>
                 <div style={modalInfoValueStyle}>{selectedInboundCandidate.label}</div>
               </div>
             </div>
 
             <div style={{ marginTop: 14, color: "#475569", fontSize: 14 }}>
-              ระบบเลือก location นี้ไว้แล้ว คุณกดดูโซนที่แนะนำได้จากแผนที่หรือยืนยันจัดเก็บได้ทันที
+              ระบบเลือกโลเคชันนี้ไว้แล้ว คุณสามารถดูตำแหน่งบนแผนที่หรือยืนยันจัดเก็บได้ทันที
             </div>
 
             <div style={modalActionRowStyle}>
@@ -1937,7 +2138,7 @@ function InboundSection({
                 ยกเลิก
               </button>
               <button onClick={confirmInboundToSelectedLocation} style={primaryBtnStyle}>
-                ยืนยันจัดเก็บที่ location นี้
+                ยืนยันจัดเก็บที่โลเคชันนี้
               </button>
             </div>
           </div>
@@ -1982,7 +2183,7 @@ function DispatchSection({
     <div style={cardStyle}>
       <div style={sectionHeaderStyle}>
         <div>
-          <h2 style={{ margin: 0 }}>Dispatch</h2>
+          <h2 style={{ margin: 0 }}>จ่ายสินค้า / เตรียมส่งออก</h2>
           <div style={{ color: "#475569", marginTop: 6, fontSize: 14 }}>
             ค้นหาจากรหัสสินค้า ล็อตสินค้า และจำนวนที่ต้องการเบิก แล้วเลือกทำรายการได้ทันที
           </div>
@@ -2011,7 +2212,7 @@ function DispatchSection({
         </label>
 
         <label style={fieldStyle}>
-          <span>จำนวนที่ต้องการ Dispatch</span>
+          <span>จำนวนที่ต้องการจ่ายสินค้าออก</span>
           <input
             type="number"
             min="1"
@@ -2026,7 +2227,7 @@ function DispatchSection({
         <div style={{ display: "flex", alignItems: "end" }}>
           <button onClick={runDispatchSearch} style={primaryBtnStyle}>
             <Search size={14} />
-            Search Dispatch
+            ค้นหารายการจ่ายสินค้า
           </button>
         </div>
       </div>
@@ -2041,7 +2242,7 @@ function DispatchSection({
           padding: 16,
         }}
       >
-        <div style={{ fontWeight: 800, marginBottom: 6 }}>Stock Lookup </div>
+        <div style={{ fontWeight: 800, marginBottom: 6 }}>ค้นหาสต็อก </div>
         <div style={{ fontSize: 12, color: "#64748b", marginBottom: 12 }}>
           ใช้สำหรับค้นหาดูตำแหน่งสินค้า
         </div>
@@ -2074,10 +2275,10 @@ function DispatchSection({
           <div style={{ display: "flex", gap: 8, alignItems: "end", justifyContent: "flex-end" }}>
             <button onClick={runSkuLookupSearch} style={secondaryBtnStyle}>
               <Search size={14} />
-              Search Stock
+              ค้นหาสต็อก
             </button>
             {skuLookupResults.length > 0 ? (
-              <button onClick={closeSkuLookupResults} style={secondaryBtnStyle}>Close</button>
+              <button onClick={closeSkuLookupResults} style={secondaryBtnStyle}>ปิด</button>
             ) : null}
           </div>
         </div>
@@ -2094,10 +2295,10 @@ function DispatchSection({
                   <div>
                     <div style={{ fontWeight: 800 }}>{lot.sku}</div>
                     <div style={{ color: "#475569", fontSize: 13, marginTop: 4 }}>
-                      ล็อตสินค้า: {lot.lot} · Qty: {lot.qty}
+                      ล็อตสินค้า: {lot.lot} · จำนวน (Qty): {lot.qty}
                     </div>
                     <div style={{ color: "#0f766e", fontSize: 12, marginTop: 4, fontWeight: 700 }}>
-                      Aging: {lot.agingDays || 0} days · FIFO แนะนำลำดับต้น ๆ
+                      อายุสินค้า: {lot.agingDays || 0} วัน · FIFO แนะนำลำดับต้น ๆ
                     </div>
                     <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>
                       {getSlotLabel(lot.slotId, lot.zone)} · Zone {lot.zone} · Received {formatDateDisplay(lot.receivedDate) || "-"}
@@ -2137,11 +2338,11 @@ function DispatchSection({
                   <div>
                     <div style={{ fontWeight: 800 }}>{lot.sku}</div>
                     <div style={{ color: "#475569", fontSize: 13, marginTop: 4 }}>
-                      ล็อตสินค้า: {lot.lot} · Qty: {lot.qty}
+                      ล็อตสินค้า: {lot.lot} · จำนวน (Qty): {lot.qty}
                     </div>
                     {dispatchForm.dispatchQty ? (
                       <div style={{ color: "#0f766e", fontSize: 12, marginTop: 4, fontWeight: 700 }}>
-                        รองรับการเบิก: {dispatchForm.dispatchQty}
+                        รองรับการจ่ายสินค้าออก: {dispatchForm.dispatchQty}
                       </div>
                     ) : null}
                     <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>
@@ -2150,7 +2351,7 @@ function DispatchSection({
                   </div>
 
                   {(lot.zone === "Q") && (
-                    <div style={statusPillStyle}>{lot.status || "Waiting to be Dispatch"}</div>
+                    <div style={statusPillStyle}>{lot.status || "รอจ่ายออก"}</div>
                   )}
                 </div>
               </button>
@@ -2164,7 +2365,7 @@ function DispatchSection({
           <div style={modalCardStyle} onClick={(e) => e.stopPropagation()}>
             <div style={modalHeaderStyle}>
               <div>
-                <div style={{ fontSize: 20, fontWeight: 800 }}>Dispatch Action</div>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>การจ่ายสินค้า / เตรียมส่งออก</div>
                 <div style={{ color: "#64748b", marginTop: 6, fontSize: 13 }}>
                   เลือกรายการจาก lot นี้ได้เลยโดยไม่ต้องเลื่อนกลับไปด้านบน
                 </div>
@@ -2179,7 +2380,7 @@ function DispatchSection({
                 <div style={suggestMetaItemStyle}>รหัสสินค้า: <strong>{selectedDispatchLot.sku}</strong></div>
                 <div style={suggestMetaItemStyle}>ล็อตสินค้า: <strong>{selectedDispatchLot.lot}</strong></div>
                 <div style={suggestMetaItemStyle}>จำนวนคงเหลือ: <strong>{selectedDispatchLot.qty}</strong></div>
-                <div style={suggestMetaItemStyle}>จำนวนที่ต้องการ Dispatch: <strong>{dispatchForm.dispatchQty || "-"}</strong></div>
+                <div style={suggestMetaItemStyle}>จำนวนที่ต้องการจ่ายสินค้าออก: <strong>{dispatchForm.dispatchQty || "-"}</strong></div>
               </div>
 
               <div style={{ color: "#475569", marginTop: 10 }}>
@@ -2189,20 +2390,20 @@ function DispatchSection({
 
             <div style={modalActionRowStyle}>
               <button onClick={() => prepareDispatchAction("dispatch_out")} style={secondaryBtnStyle}>
-                Dispatch Out
+                จ่ายสินค้าออก
               </button>
               <button onClick={() => prepareDispatchAction("move_to_q")} style={secondaryBtnStyle}>
-                Move to Q
+                ย้ายไป Q
               </button>
               <button onClick={() => prepareDispatchAction("move_to_other_location")} style={secondaryBtnStyle}>
-                Move to Other Location
+                ย้ายไปโลเคชันอื่น
               </button>
             </div>
 
             {dispatchPlan?.action === "dispatch_out" && (
               <div style={confirmBoxStyle}>
                 <div style={{ color: "#475569", marginBottom: 10 }}>
-                  ระบุจำนวนที่จะ Dispatch Out จาก <strong>{dispatchPlan.currentLabel}</strong>
+                  ระบุจำนวนที่จะจ่ายสินค้าออก จาก <strong>{dispatchPlan.currentLabel}</strong>
                 </div>
 
                 <div style={{ display: "grid", gap: 10 }}>
@@ -2212,7 +2413,7 @@ function DispatchSection({
                   </div>
 
                   <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ fontWeight: 700, color: "#0f172a" }}>Dispatch Qty</span>
+                    <span style={{ fontWeight: 700, color: "#0f172a" }}>จำนวนที่จ่ายสินค้าออก (Dispatch Qty)</span>
                     <input
                       type="number"
                       min="1"
@@ -2229,7 +2430,7 @@ function DispatchSection({
                       onClick={() => updateDispatchQty(dispatchPlan.maxQty)}
                       style={secondaryBtnStyle}
                     >
-                      Dispatch All
+                      จ่ายออกทั้งหมด
                     </button>
                   </div>
                 </div>
@@ -2258,7 +2459,7 @@ function DispatchSection({
                         : "pointer",
                   }}
                 >
-                  Confirm Dispatch Out
+                  ยืนยันการจ่ายสินค้าออก
                 </button>
               </div>
             )}
@@ -2267,16 +2468,16 @@ function DispatchSection({
               <div style={confirmBoxStyle}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginBottom: 10 }}>
                   <div style={{ color: "#475569" }}>
-                    {dispatchPlan.action === "move_to_q" ? "เลือกตำแหน่งปลายทางใน Q" : "เลือก location ปลายทางตาม SKU ที่ใกล้เคียง"}
+                    {dispatchPlan.action === "move_to_q" ? "เลือกตำแหน่งปลายทางใน Q" : "เลือกโลเคชันปลายทางตาม SKU ที่ใกล้เคียง"}
                   </div>
-                  <button type="button" onClick={closeDispatchPlan} style={secondaryBtnStyle}>Close</button>
+                  <button type="button" onClick={closeDispatchPlan} style={secondaryBtnStyle}>ปิด</button>
                 </div>
 
                 <div style={{ display: "grid", gap: 10 }}>
                   {dispatchPlan.action === "move_to_other_location" && (
                     <div style={{ display: "grid", gap: 8 }}>
                       <label style={{ display: "grid", gap: 6 }}>
-                        <span style={{ fontWeight: 700, color: "#0f172a" }}>กรอก Location เอง</span>
+                        <span style={{ fontWeight: 700, color: "#0f172a" }}>ระบุโลเคชันเอง</span>
                         <input
                           value={dispatchPlan.manualLocationInput || ""}
                           onChange={(e) => updateDispatchManualLocationInput(e.target.value)}
@@ -2286,11 +2487,17 @@ function DispatchSection({
                       </label>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button type="button" onClick={applyDispatchManualLocation} style={secondaryBtnStyle}>
-                          Go to Location
+                          เลือกโลเคชันนี้
                         </button>
                       </div>
                       {dispatchPlan.manualLocationError ? (
                         <div style={{ color: "#b91c1c", fontSize: 12 }}>{dispatchPlan.manualLocationError}</div>
+                      ) : null}
+
+                      {dispatchPlan.manualCandidateSelected && dispatchPlan.selectedCandidate ? (
+                        <button onClick={confirmDispatchAction} style={primaryBtnStyle}>
+                          ยืนยันโลเคชันที่กรอกเอง: {dispatchPlan.selectedCandidate.label}
+                        </button>
                       ) : null}
                     </div>
                   )}
@@ -2320,13 +2527,13 @@ function DispatchSection({
                       </button>
                     ))
                   ) : (
-                    <div style={{ color: "#64748b" }}>{dispatchPlan.action === "move_to_q" ? "ไม่พบช่องว่างใน Q" : "ไม่พบ location ปลายทางที่เหมาะสม"}</div>
+                    <div style={{ color: "#64748b" }}>{dispatchPlan.action === "move_to_q" ? "ไม่พบช่องว่างใน Q" : "ไม่พบโลเคชันปลายทางที่เหมาะสม"}</div>
                   )}
                 </div>
 
                 {dispatchPlan.selectedCandidate && (
                   <button onClick={confirmDispatchAction} style={{ ...primaryBtnStyle, marginTop: 12 }}>
-                    Confirm Move to {dispatchPlan.selectedCandidate.label}
+                    {dispatchPlan.manualCandidateSelected ? `ยืนยันโลเคชันที่กรอกเอง: ${dispatchPlan.selectedCandidate.label}` : `ยืนยันย้ายไป ${dispatchPlan.selectedCandidate.label}`}
                   </button>
                 )}
               </div>
@@ -2348,9 +2555,9 @@ function WarehouseMapPanel({ selectedZone, onSelectZone }) {
     <div style={cardStyle}>
       <div style={sectionHeaderStyle}>
         <div>
-          <h2 style={{ margin: 0 }}>Warehouse Map</h2>
+          <h2 style={{ margin: 0 }}>แผนผังคลังสินค้า</h2>
           <div style={{ color: "#475569", marginTop: 6, fontSize: 14 }}>
-            คลิก zone เพื่อดู layout ด้านล่าง
+            คลิกโซนเพื่อดูผังด้านล่าง
           </div>
         </div>
         <div style={headerIconBadgeStyle}>
@@ -2423,13 +2630,13 @@ function SlotDetailPanel({
       <div style={cardStyle}>
         <div style={sectionHeaderStyle}>
           <div>
-            <h2 style={{ margin: 0 }}>Selected Slot Detail</h2>
+            <h2 style={{ margin: 0 }}>รายละเอียดโลเคชันที่เลือก</h2>
             <div style={{ color: "#64748b", marginTop: 6, fontSize: 14 }}>
-              เลือก location จาก warehouse layout
+              เลือกโลเคชันจากผังคลังสินค้า
             </div>
           </div>
         </div>
-        <div style={{ color: "#64748b" }}>ยังไม่ได้เลือกตำแหน่ง</div>
+        <div style={{ color: "#64748b" }}>ยังไม่ได้เลือกโลเคชัน</div>
       </div>
     );
   }
@@ -2438,15 +2645,34 @@ function SlotDetailPanel({
     <div style={cardStyle}>
       <div style={sectionHeaderStyle}>
         <div>
-          <h2 style={{ margin: 0 }}>Selected Slot Detail</h2>
+          <h2 style={{ margin: 0 }}>รายละเอียดโลเคชันที่เลือก</h2>
           <div style={{ color: "#475569", marginTop: 6, fontSize: 14 }}>
-            Slot: <strong>{slotId}</strong>
+            โลเคชัน: <strong>{slotId}</strong>
           </div>
         </div>
       </div>
 
       {lots.length === 0 ? (
-        <div style={{ color: "#64748b" }}>ไม่มีสินค้าในตำแหน่งนี้</div>
+        slotActionPlan?.selectedCandidate ? (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ color: "#64748b" }}>
+              โลเคชันที่เปิดดูอยู่ไม่มีสินค้า แต่ยังมีรายการย้ายค้างยืนยันอยู่
+            </div>
+            <div style={confirmBoxStyle}>
+              <div style={{ color: "#475569", marginBottom: 10 }}>
+                ปลายทางที่เลือกไว้: <strong>{slotActionPlan.selectedCandidate.label}</strong>
+              </div>
+              <div style={{ fontSize: 13, color: "#64748b" }}>
+                กดยืนยันด้านล่างเพื่อย้ายสินค้าไปยังโลเคชันปลายทางนี้
+              </div>
+              <button onClick={confirmSlotAction} style={{ ...primaryBtnStyle, marginTop: 12 }}>
+                {slotActionPlan.manualCandidateSelected ? `ยืนยันโลเคชันที่กรอกเอง: ${slotActionPlan.selectedCandidate.label}` : `ยืนยันย้ายไป ${slotActionPlan.selectedCandidate.label}`}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ color: "#64748b" }}>ไม่มีสินค้าในโลเคชันนี้</div>
+        )
       ) : (
         <div style={{ display: "grid", gap: 10 }}>
           {lots.map((lot) => {
@@ -2460,26 +2686,26 @@ function SlotDetailPanel({
                   ล็อตสินค้า: {lot.lot}
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                  Qty: {lot.qty}
+                  จำนวน (Qty): {lot.qty}
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                  Aging: <strong>{lot.agingDays ?? "-"}</strong> days
+                  อายุสินค้า (Aging): <strong>{lot.agingDays ?? "-"}</strong> วัน
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                  Received Date: {formatDateDisplay(lot.receivedDate) || "-"}
+                  วันที่รับเข้า (Received Date): {formatDateDisplay(lot.receivedDate) || "-"}
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                  MFG Date: {formatDateDisplay(lot.mfgDate) || "-"}
+                  วันที่ผลิต (MFG Date): {formatDateDisplay(lot.mfgDate) || "-"}
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
-                  Zone: {lot.zone} · Location: {lot.locationCode}
+                  โซน: {lot.zone} · โลเคชัน: {lot.locationCode}
                 </div>
 
                 {isStage && (
                   <div style={{ marginTop: 10 }}>
                     <div style={{ fontSize: 12, color: "#475569", marginBottom: 6 }}>Status</div>
                     <select
-                      value={lot.status || "Waiting to be Dispatch"}
+                      value={lot.status || "รอจ่ายออก"}
                       onChange={(e) => updateDispatchStatus?.(lot.id, e.target.value)}
                       style={inputStyle}
                     >
@@ -2497,7 +2723,7 @@ function SlotDetailPanel({
                     onClick={() => prepareSlotAction?.(lot, "dispatch_out")}
                     style={secondaryBtnStyle}
                   >
-                    Dispatch Out
+                    จ่ายสินค้าออก
                   </button>
 
                   {canMoveLocation && (
@@ -2506,13 +2732,13 @@ function SlotDetailPanel({
                         onClick={() => prepareSlotAction?.(lot, "move_to_q")}
                         style={secondaryBtnStyle}
                       >
-                        Move to Q
+                        ย้ายไป Q
                       </button>
                       <button
                         onClick={() => prepareSlotAction?.(lot, "move_to_other_location")}
                         style={secondaryBtnStyle}
                       >
-                        Move to Other Location
+                        ย้ายไปโลเคชันอื่น
                       </button>
                     </>
                   )}
@@ -2526,17 +2752,17 @@ function SlotDetailPanel({
                       background: "#fff5f5",
                     }}
                   >
-                    Delete
+                    ลบ
                   </button>
                 </div>
 
                 {slotActionPlan?.lotId === lot.id && slotActionPlan.action === "dispatch_out" && (
                   <div style={confirmBoxStyle}>
                     <div style={{ color: "#475569" }}>
-                      ยืนยันการ Dispatch Out จาก <strong>{slotActionPlan.currentLabel}</strong>
+                      ยืนยันการจ่ายสินค้าออก จาก <strong>{slotActionPlan.currentLabel}</strong>
                     </div>
                     <button onClick={confirmSlotAction} style={{ ...primaryBtnStyle, marginTop: 10 }}>
-                      Confirm Dispatch Out
+                      ยืนยันการจ่ายสินค้าออก
                     </button>
                   </div>
                 )}
@@ -2547,30 +2773,36 @@ function SlotDetailPanel({
                     <div style={confirmBoxStyle}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginBottom: 10 }}>
                         <div style={{ color: "#475569" }}>
-                          {slotActionPlan.action === "move_to_q" ? "เลือกปลายทางใน Q" : "เลือก location ปลายทางตาม SKU ที่คล้ายกัน"}
+                          {slotActionPlan.action === "move_to_q" ? "เลือกปลายทางใน Q" : "เลือกโลเคชันปลายทางตาม SKU ที่คล้ายกัน"}
                         </div>
-                        <button type="button" onClick={() => closeSlotActionPlan?.()} style={secondaryBtnStyle}>Close</button>
+                        <button type="button" onClick={() => closeSlotActionPlan?.()} style={secondaryBtnStyle}>ปิด</button>
                       </div>
 
                       <div style={{ display: "grid", gap: 10 }}>
                         {slotActionPlan.action === "move_to_other_location" && (
                           <div style={{ display: "grid", gap: 8 }}>
                             <label style={{ display: "grid", gap: 6 }}>
-                              <span style={{ fontWeight: 700, color: "#0f172a" }}>กรอก Location เอง</span>
+                              <span style={{ fontWeight: 700, color: "#0f172a" }}>ระบุโลเคชันเอง</span>
                               <input
                                 value={slotActionPlan.manualLocationInput || ""}
                                 onChange={(e) => updateSlotManualLocationInput?.(e.target.value)}
-                                placeholder="เช่น A125L หรือ E12(3)"
+                                placeholder="เช่น A125L, E12(3), P88 หรือ Q15"
                                 style={inputStyle}
                               />
                             </label>
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               <button type="button" onClick={() => applySlotManualLocation?.(lot)} style={secondaryBtnStyle}>
-                                Go to Location
+                                เลือกโลเคชันนี้
                               </button>
                             </div>
                             {slotActionPlan.manualLocationError ? (
                               <div style={{ color: "#b91c1c", fontSize: 12 }}>{slotActionPlan.manualLocationError}</div>
+                            ) : null}
+
+                            {slotActionPlan.manualCandidateSelected && slotActionPlan.selectedCandidate ? (
+                              <button onClick={confirmSlotAction} style={primaryBtnStyle}>
+                                ยืนยันโลเคชันที่กรอกเอง: {slotActionPlan.selectedCandidate.label}
+                              </button>
                             ) : null}
                           </div>
                         )}
@@ -2599,15 +2831,30 @@ function SlotDetailPanel({
                             </button>
                           ))
                         ) : (
-                          <div style={{ color: "#64748b" }}>ไม่พบช่องปลายทางว่าง</div>
+                          <div style={{ color: "#64748b" }}>ไม่พบโลเคชันปลายทางว่าง</div>
                         )}
                       </div>
 
-                      {slotActionPlan.selectedCandidate && (
-                        <button onClick={confirmSlotAction} style={{ ...primaryBtnStyle, marginTop: 12 }}>
-                          Confirm Move to {slotActionPlan.selectedCandidate.label}
-                        </button>
-                      )}
+                      {slotActionPlan.selectedCandidate ? (
+                        <>
+                          <div
+                            style={{
+                              padding: 12,
+                              borderRadius: 12,
+                              background: "#eff6ff",
+                              border: "1px solid #bfdbfe",
+                              color: "#1e3a8a",
+                              fontWeight: 600,
+                              marginTop: 12,
+                            }}
+                          >
+                            โลเคชันปลายทางที่เลือก: {slotActionPlan.selectedCandidate.label}
+                          </div>
+                          <button onClick={confirmSlotAction} style={{ ...primaryBtnStyle, marginTop: 12 }}>
+                            {slotActionPlan.manualCandidateSelected ? `ยืนยันโลเคชันที่กรอกเอง: ${slotActionPlan.selectedCandidate.label}` : `ยืนยันย้ายไป ${slotActionPlan.selectedCandidate.label}`}
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   )}
               </div>
@@ -2751,37 +2998,36 @@ function DispatchZoneInline({
   return (
     <div style={{ display: "grid", gap: 20 }}>
       {cfg.blocks.map((block) => {
-        const rows = Array.from({ length: block.rows }, (_, idx) => idx + 1);
-        const cols = Array.from({ length: block.cols }, (_, idx) => idx + 1);
+        const totalSlots =
+          Number(block.slots) > 0 ? Number(block.slots) : Number(block.rows || 0) * Number(block.cols || 0);
+        const displayCols = Number(block.displayCols) > 0 ? Number(block.displayCols) : Number(block.cols || 1);
 
         return (
           <div key={block.key}>
             <div style={levelHeaderStyle}>{block.label}</div>
 
-            <div style={dispatchCompactGridStyle(block.cols)}>
-              {rows.map((rowNo) =>
-                cols.map((colNo) => {
-                  const slotId = `${block.key}-${rowNo}-${colNo}`;
-                  const state = makeSlotState(slotId, lots);
+            <div style={dispatchCompactGridStyle(displayCols)}>
+              {Array.from({ length: totalSlots }, (_, idx) => idx + 1).map((serialNo) => {
+                const slotId = `${block.key}-${serialNo}-1`;
+                const state = makeSlotState(slotId, lots);
 
-                  return (
-                    <SlotTile
-                      key={slotId}
-                      slotId={slotId}
-                      label={getSlotLabel(slotId, deriveZoneFromSlot(slotId))}
-                      state={state}
-                      selected={selectedSlotId === slotId}
-                      onSelect={() => setSelectedSlotId(slotId)}
-                      bg="#f8fafc"
-                      draggingLotId={draggingLotId}
-                      setDraggingLotId={setDraggingLotId}
-                      onDropLot={onDropLot}
-                      pendingMove={pendingMoves.find((m) => m.toSlotId === slotId)}
-                      compact
-                    />
-                  );
-                })
-              )}
+                return (
+                  <SlotTile
+                    key={slotId}
+                    slotId={slotId}
+                    label={getSlotLabel(slotId, deriveZoneFromSlot(slotId))}
+                    state={state}
+                    selected={selectedSlotId === slotId}
+                    onSelect={() => setSelectedSlotId(slotId)}
+                    bg="#f8fafc"
+                    draggingLotId={draggingLotId}
+                    setDraggingLotId={setDraggingLotId}
+                    onDropLot={onDropLot}
+                    pendingMove={pendingMoves.find((m) => m.toSlotId === slotId)}
+                    compact
+                  />
+                );
+              })}
             </div>
           </div>
         );
@@ -3109,6 +3355,8 @@ const modalCardStyle = {
   border: "1px solid #e2e8f0",
   boxShadow: "0 24px 48px rgba(15, 23, 42, 0.18)",
   padding: 18,
+  position: "relative",
+  zIndex: 51,
 };
 
 const modalHeaderStyle = {
